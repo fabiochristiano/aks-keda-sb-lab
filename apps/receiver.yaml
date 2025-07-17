@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: receiver
+  namespace: order
+spec:
+  selector:
+    matchLabels:
+      app: receiver
+  template:
+    metadata:
+      labels:
+        app: receiver
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: aks-keda-sb-lab-app-sa
+      containers:
+      - name: receiver
+        image: <Azure Container Registry Name>.azurecr.io/receiver:v1
+        envFrom:
+          - configMapRef:
+              name: service-bus-config
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 1000m
+            memory: 2Gi
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: azure-servicebus-auth
+  namespace: order
+spec:
+  podIdentity:
+    provider: azure-workload
+    identityId: <Managed Identity Client ID>
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: receiver
+  namespace: order
+spec:
+  scaleTargetRef:
+    name: receiver
+  pollingInterval: 15
+  minReplicaCount: 0
+  maxReplicaCount: 20
+  cooldownPeriod: 30
+  triggers:
+  - type: azure-servicebus
+    metadata:
+      queueName: orders
+      messageCount: "50"
+      namespace: <Service Bus Namespace>
+    authenticationRef:
+        name: azure-servicebus-auth 
